@@ -1,6 +1,6 @@
 # Define Python version as an ARG to be used in both stages for easier updates.
-ARG PYTHON_VERSION=3.13.7
-ARG PYTHON_MAJOR_MINOR_VERSION=3.13
+ARG PYTHON_VERSION=3.14.2
+ARG PYTHON_MAJOR_MINOR_VERSION=3.14
 
 # ---- Builder Stage ----
 # This stage installs dependencies using pipenv for reproducible builds

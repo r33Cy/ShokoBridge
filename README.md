@@ -45,7 +45,7 @@ The result is a fully automated, "set it and forget it" system for a perfect ani
   * **Thorough Cleanup:** The cleanup process removes stale links, their associated supplemental files, and any empty directories left behind.
   * **Detailed Logging:** Creates daily rolling log files with a `--debug` flag for verbose troubleshooting.
   * **API Caching & Reporting:** Caches TMDb results to minimize API calls and generates reports for any files it cannot map.
-* **Cross-Platform:** Runs on any system that supports Docker or Python 3.13.
+ * **Cross-Platform:** Runs on any system that supports Docker or Python 3.14.
 
 
 ## Setup
@@ -133,7 +133,7 @@ You can now proceed with **either** Docker **or** Manual Python setup. Both are 
 #### **B. Manual Python Setup**
 
 1. **Prerequisites:**
-   Ensure you have Python 3.13 and Git installed.
+   Ensure you have Python 3.14 and Git installed.
 
 2. **Install Dependencies:**
    This project uses `pipenv` to manage dependencies.
