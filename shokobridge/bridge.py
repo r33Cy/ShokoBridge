@@ -327,7 +327,7 @@ class ShokoBridge:
         # --- Title Match Fallback ---
         anidb_type = full_episode_details.get('AniDB', {}).get('Type')
         shoko_ep_title = full_episode_details.get('Name')
-        if anidb_type == 'Normal':
+        if anidb_type in ('Episode', 'Normal'):
             logging.warning("    No TMDb Episode ID link found for a 'Normal' episode. Attempting fallback match by title...")
             if not shoko_ep_title:
                 logging.warning("      > Fallback failed: Shoko episode title is missing.")
