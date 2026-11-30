@@ -273,8 +273,8 @@ class ShokoBridge:
         else: # Not matched, treat as an extra or skip
             anidb_type = full_episode_details.get('AniDB', {}).get('Type')
 
-            # If a 'Normal' episode couldn't be matched by ID or title, it's truly unmatched.
-            if anidb_type == 'Normal':
+            # If a regular episode couldn't be matched by ID or title, it's truly unmatched.
+            if anidb_type in ('Episode', 'Normal'):
                 return None, None
 
             shoko_ep_title = full_episode_details.get('Name')

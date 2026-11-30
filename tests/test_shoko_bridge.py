@@ -1296,3 +1296,66 @@ class TestShokoBridge(unittest.TestCase):
         )
         file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
+
+    @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.ShokoBridge._clean_filename', side_effect=lambda x: x)
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_episode_type_unmatched_logged_to_report(self, mock_isdir, mock_get_ip, mock_clean_filename,
+                                                         mock_db_manager, mock_file_manager,
+                                                         mock_shoko_client, mock_tmdb_client, mock_open):
+        """Test that an unmatched Shoko 6.0 AniDB Type 'Episode' is skipped and written to the Unmatched Report."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'series/unmatched_ep.mkv'}],
+            'SeriesIDs': [{'SeriesID': {'TMDB': {'Show': [999]}}, 'EpisodeIDs': [{'ID': 456}]}]
+        }
+        shoko_client.get_episode_details.return_value = {
+            'Name': 'Unmatched Shoko Episode',
+            'AniDB': {'Type': 'Episode'},
+            'IDs': {'TMDB': {'Episode': [99999]}}
+        }
+        tmdb_client.get_series_details.return_value = {
+            'name': 'Series Title',
+            'first_air_date': '2023-01-01',
+            'seasons': [{'season_number': 1, 'name': 'Season 1'}]
+        }
+        tmdb_client.get_season_details.return_value = [
+            {'id': 789, 'name': 'A Completely Different Title', 'season_number': 1, 'episode_number': 5}
+        ]
+
+        bridge = ShokoBridge(mock_args, mock_config)
+        bridge.run()
+
+        file_manager.process_file_group.assert_not_called()
+        db_manager.add_processed_file.assert_not_called()
+        mock_open.assert_called_once_with('report.txt', 'w', encoding='utf-8')
+        handle = mock_open()
+        handle.write.assert_any_call(
+            "File: 'unmatched_ep.mkv' | ID: 123 | Reason: Could not determine destination path or filename. Skipping.\n"
+        )
