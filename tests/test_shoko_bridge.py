@@ -1359,3 +1359,88 @@ class TestShokoBridge(unittest.TestCase):
         handle.write.assert_any_call(
             "File: 'unmatched_ep.mkv' | ID: 123 | Reason: Could not determine destination path or filename. Skipping.\n"
         )
+
+    @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_add_update_aborts_when_file_list_is_none(self, mock_isdir, mock_get_ip,
+                                                            mock_db_manager, mock_file_manager,
+                                                            mock_shoko_client, mock_tmdb_client, mock_open):
+        """Test that Add/Update logs a critical error and aborts when Shoko file-list fetch fails."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_all_file_ids.return_value = None
+
+        with self.assertLogs('root', level='CRITICAL') as cm:
+            bridge = ShokoBridge(mock_args, mock_config)
+            bridge.run()
+
+        self.assertTrue(any("Aborting Add/Update" in msg for msg in cm.output))
+        file_manager.process_file_group.assert_not_called()
+        db_manager.add_processed_file.assert_not_called()
+        mock_open.assert_not_called()
+
+    @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_add_update_empty_library_completes_without_error(self, mock_isdir, mock_get_ip,
+                                                                  mock_db_manager, mock_file_manager,
+                                                                  mock_shoko_client, mock_tmdb_client, mock_open):
+        """Test that Add/Update finishes cleanly when Shoko returns an empty file list."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_all_file_ids.return_value = []
+
+        with self.assertLogs('root', level='INFO') as cm:
+            bridge = ShokoBridge(mock_args, mock_config)
+            bridge.run()
+
+        self.assertTrue(any("No new files to process" in msg for msg in cm.output))
+        self.assertFalse(any("CRITICAL" in msg for msg in cm.output))
+        file_manager.process_file_group.assert_not_called()
+        db_manager.add_processed_file.assert_not_called()
+        mock_open.assert_not_called()

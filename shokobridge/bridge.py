@@ -99,6 +99,9 @@ class ShokoBridge:
 
         processed_file_ids = self.db_manager.get_processed_file_ids()
         all_shoko_file_ids = self.shoko_client.get_all_file_ids()
+        if all_shoko_file_ids is None:
+            logging.critical("Aborting Add/Update run because file list could not be fetched from Shoko Server.")
+            return
 
         files_to_process_ids = [fid for fid in all_shoko_file_ids if fid not in processed_file_ids]
         logging.info("Found %d new files to process.", len(files_to_process_ids))

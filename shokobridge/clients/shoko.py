@@ -43,7 +43,7 @@ class ShokoClient:
             return [f['ID'] for f in files]
         except requests.exceptions.RequestException as e:
             logging.error("Could not fetch file list from Shoko. Error: %s", e)
-            return []
+            return None
 
     def get_file_details(self, file_id):
         """Fetches detailed information for a specific file ID."""

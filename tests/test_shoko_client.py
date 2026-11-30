@@ -1,0 +1,47 @@
+import unittest
+from unittest.mock import MagicMock
+
+import requests
+
+from shokobridge.clients.shoko import ShokoClient
+
+
+class TestShokoClient(unittest.TestCase):
+    """Tests for ShokoClient API interactions."""
+
+    def setUp(self):
+        """Set up a ShokoClient instance with a mocked requests session."""
+        self.mock_session = MagicMock()
+        self.client = ShokoClient("http://test.host:8111", "test_key", self.mock_session)
+
+    def test_get_all_file_ids_empty_library_returns_empty_list(self):
+        """Returns [] when Shoko Server responds successfully with an empty file list."""
+        mock_response = MagicMock()
+        mock_response.json.return_value = {'List': []}
+        self.mock_session.get.return_value = mock_response
+
+        result = self.client.get_all_file_ids()
+
+        self.assertEqual(result, [])
+
+    def test_get_all_file_ids_http_error_returns_none(self):
+        """Returns None when Shoko Server returns an HTTP/auth error such as 401 or 404."""
+        for status_code in (401, 404):
+            with self.subTest(status_code=status_code):
+                mock_response = MagicMock()
+                mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+                    f"{status_code} Error"
+                )
+                self.mock_session.get.return_value = mock_response
+
+                result = self.client.get_all_file_ids()
+
+                self.assertIsNone(result)
+
+    def test_get_all_file_ids_network_error_returns_none(self):
+        """Returns None when fetching the file list fails with a timeout or network error."""
+        self.mock_session.get.side_effect = requests.exceptions.Timeout("Request timed out")
+
+        result = self.client.get_all_file_ids()
+
+        self.assertIsNone(result)
