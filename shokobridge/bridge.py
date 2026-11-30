@@ -364,6 +364,10 @@ class ShokoBridge:
             logging.warning("DRY RUN MODE ENABLED: No files or database entries will be deleted.")
 
         all_shoko_file_ids = self.shoko_client.get_all_file_ids()
+        if all_shoko_file_ids is None:
+            logging.critical("Aborting Cleanup run because file list could not be fetched from Shoko Server.")
+            return
+
         stale_entries = self.db_manager.get_stale_entries(all_shoko_file_ids)
         
         logging.info("Found %d stale entries to clean up.", len(stale_entries))

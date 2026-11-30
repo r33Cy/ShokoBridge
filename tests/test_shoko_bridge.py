@@ -1444,3 +1444,48 @@ class TestShokoBridge(unittest.TestCase):
         file_manager.process_file_group.assert_not_called()
         db_manager.add_processed_file.assert_not_called()
         mock_open.assert_not_called()
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_cleanup_aborts_when_file_list_is_none(self, mock_isdir, mock_get_ip,
+                                                       mock_db_manager, mock_file_manager,
+                                                       mock_shoko_client, mock_tmdb_client):
+        """Test that Cleanup logs a critical error and aborts without touching files or DB when file-list fetch fails."""
+        mock_args = MagicMock()
+        mock_args.cleanup = True
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {
+                'source_root': '/source',
+                'destination': '/dest/shows',
+                'destination_movies': '/dest/movies'
+            },
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_all_file_ids.return_value = None
+
+        with self.assertLogs('root', level='CRITICAL') as cm:
+            bridge = ShokoBridge(mock_args, mock_config)
+            bridge.run()
+
+        self.assertTrue(any("Aborting Cleanup" in msg for msg in cm.output))
+        db_manager.get_stale_entries.assert_not_called()
+        file_manager.cleanup_stale_files.assert_not_called()
+        db_manager.remove_stale_entry.assert_not_called()
+        file_manager.cleanup_empty_dirs.assert_not_called()
