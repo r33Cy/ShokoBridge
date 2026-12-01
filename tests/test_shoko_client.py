@@ -45,3 +45,27 @@ class TestShokoClient(unittest.TestCase):
         result = self.client.get_all_file_ids()
 
         self.assertIsNone(result)
+
+    def test_get_tmdb_episode_details_returns_json_on_success(self):
+        """Returns parsed TMDB episode details from Shoko API on 200 OK."""
+        expected = {'ID': 789, 'ShowID': 999, 'Title': 'Ep Title', 'SeasonNumber': 1, 'EpisodeNumber': 5}
+        mock_response = MagicMock()
+        mock_response.json.return_value = expected
+        self.mock_session.get.return_value = mock_response
+
+        result = self.client.get_tmdb_episode_details(789)
+
+        self.assertEqual(result, expected)
+        self.mock_session.get.assert_called_once_with(
+            "http://test.host:8111/api/v3/Tmdb/Episode/789",
+            headers={'apikey': 'test_key'},
+            timeout=10,
+        )
+
+    def test_get_tmdb_episode_details_returns_none_on_error(self):
+        """Returns None when fetching TMDB episode details fails."""
+        self.mock_session.get.side_effect = requests.exceptions.RequestException("404")
+
+        result = self.client.get_tmdb_episode_details(789)
+
+        self.assertIsNone(result)

@@ -122,47 +122,62 @@ class ShokoBridge:
                     unmatched_report.append(f"File ID: {shoko_file_id} | Reason: Failed to fetch file details from Shoko.")
                     continue
 
-                original_filename = os.path.basename(file_data['Locations'][0]['RelativePath'])
-                logging.debug("  File: '%s'", original_filename)
-                
-                series_id_data = file_data.get('SeriesIDs', [])
-                if not series_id_data:
-                    msg = "File is not linked to any series in Shoko. Skipping."
-                    logging.warning("  %s", msg)
-                    unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
-                    continue
-                
-                episode_id_data = series_id_data[0].get('EpisodeIDs', [])
-                if not episode_id_data:
-                    msg = "File is not linked to any episodes in Shoko. Skipping."
-                    logging.warning("  %s", msg)
-                    unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
-                    continue
-                
-                shoko_ep_id = episode_id_data[0].get('ID')
-                if not shoko_ep_id:
-                    msg = "Missing Shoko Episode ID in cross-reference. Skipping."
-                    logging.warning("  %s", msg)
-                    unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
-                    continue
-                
-                full_episode_details = self.shoko_client.get_episode_details(shoko_ep_id)
-                if not full_episode_details:
-                    msg = "Could not fetch full episode details from Shoko. Skipping."
-                    logging.warning("  %s", msg)
-                    unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
+                locations = file_data.get('Locations') or []
+                relative_path_from_shoko = next(
+                    (loc.get('RelativePath') for loc in locations if isinstance(loc, dict) and loc.get('RelativePath')),
+                    None,
+                )
+                if not relative_path_from_shoko:
+                    msg = "File has no active locations in Shoko. Skipping."
+                    logging.warning("  %s (File ID: %d)", msg, shoko_file_id)
+                    unmatched_report.append(f"File ID: {shoko_file_id} | Reason: {msg}")
                     continue
 
-                tmdb_ids = full_episode_details.get('IDs', {}).get('TMDB', {})
-                tmdb_movie_ids = tmdb_ids.get('Movie', [])
-                tmdb_episode_ids = tmdb_ids.get('Episode', [])
-                anidb_type = full_episode_details.get('AniDB', {}).get('Type')
-                shoko_ep_title = full_episode_details.get('Name')
-                logging.debug("  AniDB Type: '%s', Title: '%s'", anidb_type, shoko_ep_title)
+                original_filename = os.path.basename(relative_path_from_shoko)
+                logging.debug("  File: '%s'", original_filename)
                 
-                subfolder_path, final_filename = self._determine_path_and_filename(
-                    full_episode_details, original_filename, series_id_data
-                )
+                series_id_data = file_data.get('SeriesIDs') or []
+                if series_id_data:
+                    episode_id_data = series_id_data[0].get('EpisodeIDs', [])
+                    if not episode_id_data:
+                        msg = "File is not linked to any episodes in Shoko. Skipping."
+                        logging.warning("  %s", msg)
+                        unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
+                        continue
+
+                    shoko_ep_id = episode_id_data[0].get('ID')
+                    if not shoko_ep_id:
+                        msg = "Missing Shoko Episode ID in cross-reference. Skipping."
+                        logging.warning("  %s", msg)
+                        unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
+                        continue
+
+                    full_episode_details = self.shoko_client.get_episode_details(shoko_ep_id)
+                    if not full_episode_details:
+                        msg = "Could not fetch full episode details from Shoko. Skipping."
+                        logging.warning("  %s", msg)
+                        unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
+                        continue
+
+                    anidb_type = full_episode_details.get('AniDB', {}).get('Type')
+                    shoko_ep_title = full_episode_details.get('Name')
+                    logging.debug("  AniDB Type: '%s', Title: '%s'", anidb_type, shoko_ep_title)
+
+                    subfolder_path, final_filename = self._determine_path_and_filename(
+                        full_episode_details, original_filename, series_id_data
+                    )
+                else:
+                    tmdb_movie_id, tmdb_episode_id, tmdb_series_id = self._parse_tmdb_metadata_xrefs(
+                        file_data.get('MetadataCrossReferences')
+                    )
+                    if not tmdb_movie_id and not tmdb_episode_id:
+                        msg = "File is not linked to any series in Shoko. Skipping."
+                        logging.warning("  %s", msg)
+                        unmatched_report.append(f"File: '{original_filename}' | ID: {shoko_file_id} | Reason: {msg}")
+                        continue
+                    subfolder_path, final_filename = self._resolve_tmdb_metadata_xref(
+                        tmdb_movie_id, tmdb_episode_id, tmdb_series_id, original_filename
+                    )
 
                 if not subfolder_path or not final_filename:
                     msg = "Could not determine destination path or filename. Skipping."
@@ -172,7 +187,6 @@ class ShokoBridge:
 
                 destination_file_path = os.path.join(subfolder_path, final_filename)
 
-                relative_path_from_shoko = file_data['Locations'][0]['RelativePath']
                 normalized_path_for_splitting = relative_path_from_shoko.replace('\\', '/')
                 path_components = normalized_path_for_splitting.split('/')
                 os_native_relative_path = os.path.join(*path_components)
@@ -396,6 +410,54 @@ class ShokoBridge:
                 self.file_manager.cleanup_empty_dirs(self.config['directories']['destination_movies'])
 
         logging.info("--- Cleanup Run Finished ---")
+
+    def _resolve_tmdb_metadata_xref(self, tmdb_movie_id, tmdb_episode_id, tmdb_series_id, original_filename):
+        """Resolves destination (subfolder_path, final_filename) from parsed TMDB MetadataCrossReferences IDs."""
+        if tmdb_movie_id:
+            return self._handle_movie_pathing({}, original_filename, tmdb_movie_id)
+
+        shoko_tmdb_ep = None
+        if not tmdb_series_id:
+            shoko_tmdb_ep = self.shoko_client.get_tmdb_episode_details(tmdb_episode_id)
+            tmdb_series_id = shoko_tmdb_ep.get('ShowID') if isinstance(shoko_tmdb_ep, dict) else None
+        if not tmdb_series_id:
+            return None, None
+
+        has_full_ep = (
+            isinstance(shoko_tmdb_ep, dict)
+            and shoko_tmdb_ep.get('SeasonNumber') is not None
+            and shoko_tmdb_ep.get('EpisodeNumber') is not None
+        )
+        full_episode_details = {
+            'AniDB': {'Type': 'Episode'},
+            'IDs': {'TMDB': {'Episode': [tmdb_episode_id]}},
+            'TMDB': {'Episodes': [shoko_tmdb_ep] if has_full_ep else []},
+        }
+        synthetic_series_id_data = [{'SeriesID': {'TMDB': {'Show': [tmdb_series_id]}}}]
+        return self._handle_show_pathing(full_episode_details, original_filename, synthetic_series_id_data)
+
+    @staticmethod
+    def _parse_tmdb_metadata_xrefs(metadata_xrefs):
+        """Extracts first TMDB movie, episode, and series IDs from MetadataCrossReferences."""
+        movie_id = episode_id = series_id = None
+        for xref in metadata_xrefs or []:
+            if not isinstance(xref, dict):
+                continue
+            for guid in xref.get('IDs') or []:
+                if not isinstance(guid, str) or not guid.lower().startswith('tmdb://'):
+                    continue
+                entity_type, _, raw_id = guid[7:].partition('/')
+                if not raw_id.isdigit():
+                    continue
+                entity_type = entity_type.lower()
+                parsed_id = int(raw_id)
+                if entity_type in ('movie', 'film') and movie_id is None:
+                    movie_id = parsed_id
+                elif entity_type == 'episode' and episode_id is None:
+                    episode_id = parsed_id
+                elif entity_type in ('series', 'show') and series_id is None:
+                    series_id = parsed_id
+        return movie_id, episode_id, series_id
 
     @staticmethod
     def _clean_filename(name):

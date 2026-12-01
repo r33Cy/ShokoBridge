@@ -68,3 +68,18 @@ class ShokoClient:
         except requests.exceptions.RequestException as e:
             logging.error("  Could not get Shoko Episode details for ID %d. Error: %s", episode_id, e)
             return None
+
+    def get_tmdb_episode_details(self, tmdb_episode_id):
+        """Fetches TMDB episode details from Shoko for non-AniDB-linked episodes."""
+        logging.debug("  Fetching TMDB episode details from Shoko for ID: %d", tmdb_episode_id)
+        try:
+            response = self.session.get(
+                f"{self.url}/api/v3/Tmdb/Episode/{tmdb_episode_id}",
+                headers=self.headers,
+                timeout=10,
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logging.error("  Could not get Shoko TMDB Episode details for ID %d. Error: %s", tmdb_episode_id, e)
+            return None

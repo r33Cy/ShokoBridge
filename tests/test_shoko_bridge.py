@@ -1489,3 +1489,311 @@ class TestShokoBridge(unittest.TestCase):
         file_manager.cleanup_stale_files.assert_not_called()
         db_manager.remove_stale_entry.assert_not_called()
         file_manager.cleanup_empty_dirs.assert_not_called()
+
+    @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.ShokoBridge._clean_filename', side_effect=lambda x: x)
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_empty_or_missing_locations_skips_and_continues(self, mock_isdir, mock_get_ip, mock_clean_filename,
+                                                                mock_db_manager, mock_file_manager,
+                                                                mock_shoko_client, mock_tmdb_client, mock_open):
+        """Test that files with empty or missing Locations are logged to Unmatched Report without aborting remaining files."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [101, 102, 103]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.side_effect = [
+            {'Locations': [], 'SeriesIDs': []},
+            {'Locations': [{}], 'SeriesIDs': []},
+            {
+                'Locations': [{'RelativePath': 'series/valid_ep.mkv'}],
+                'SeriesIDs': [{'SeriesID': {'TMDB': {'Show': [999]}}, 'EpisodeIDs': [{'ID': 456}]}]
+            },
+        ]
+        shoko_client.get_episode_details.return_value = {
+            'Name': 'Valid Episode',
+            'AniDB': {'Type': 'Episode'},
+            'IDs': {'TMDB': {'Episode': [789]}},
+            'TMDB': {'Episodes': [{'ID': 789, 'Title': 'Valid Episode', 'SeasonNumber': 1, 'EpisodeNumber': 1}]}
+        }
+        tmdb_client.get_series_details.return_value = {'name': 'Series Title', 'first_air_date': '2024-01-01'}
+        file_manager.process_file_group.return_value = True
+
+        with self.assertLogs('root', level='WARNING') as cm:
+            bridge = ShokoBridge(mock_args, mock_config)
+            bridge.run()
+
+        self.assertTrue(any("no active locations" in msg.lower() for msg in cm.output))
+        expected_source_path = os.path.join('/source', 'series', 'valid_ep.mkv')
+        expected_dest_path = os.path.join(
+            '/dest/shows', 'Series Title (2024)', 'Season 01', 'Series Title (2024) - S01E01 - Valid Episode.mkv'
+        )
+        file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
+        db_manager.add_processed_file.assert_called_once_with(103, expected_dest_path)
+        mock_open.assert_called_once_with('report.txt', 'w', encoding='utf-8')
+        handle = mock_open()
+        handle.write.assert_any_call("File ID: 101 | Reason: File has no active locations in Shoko. Skipping.\n")
+        handle.write.assert_any_call("File ID: 102 | Reason: File has no active locations in Shoko. Skipping.\n")
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.ShokoBridge._clean_filename', side_effect=lambda x: x)
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_metadata_xref_tmdb_movie_direct(self, mock_isdir, mock_get_ip, mock_clean_filename,
+                                                 mock_db_manager, mock_file_manager,
+                                                 mock_shoko_client, mock_tmdb_client):
+        """Test resolving a non-AniDB-only TMDB movie via MetadataCrossReferences when SeriesIDs is absent."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {
+                'source_root': '/source',
+                'destination': '/dest/shows',
+                'destination_movies': '/dest/movies'
+            },
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'movies/non_anidb_movie.mkv'}],
+            'MetadataCrossReferences': [{'IDs': ['tmdb://movie/98765']}]
+        }
+        tmdb_client.get_movie_details.return_value = {
+            'title': 'Direct TMDB Movie',
+            'release_date': '2024-05-10'
+        }
+        file_manager.process_file_group.return_value = True
+
+        bridge = ShokoBridge(mock_args, mock_config)
+        bridge.run()
+
+        shoko_client.get_episode_details.assert_not_called()
+        tmdb_client.get_movie_details.assert_called_once_with(98765)
+        expected_source_path = os.path.join('/source', 'movies', 'non_anidb_movie.mkv')
+        expected_dest_path = os.path.join('/dest/movies', 'Direct TMDB Movie (2024)', 'Direct TMDB Movie (2024).mkv')
+        file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
+        db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
+
+    @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_unusable_metadata_xrefs_logged_to_report(self, mock_isdir, mock_get_ip,
+                                                           mock_db_manager, mock_file_manager,
+                                                           mock_shoko_client, mock_tmdb_client, mock_open):
+        """Test that files with empty SeriesIDs and no usable TMDB MetadataCrossReferences are logged to the Unmatched Report."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'unlinked/anilist_only.mkv'}],
+            'SeriesIDs': [],
+            'MetadataCrossReferences': [{'IDs': ['anilist://anime/42']}]
+        }
+
+        with self.assertLogs('root', level='WARNING') as cm:
+            bridge = ShokoBridge(mock_args, mock_config)
+            bridge.run()
+
+        self.assertTrue(any("File is not linked to any series in Shoko. Skipping." in msg for msg in cm.output))
+        shoko_client.get_episode_details.assert_not_called()
+        file_manager.process_file_group.assert_not_called()
+        db_manager.add_processed_file.assert_not_called()
+        mock_open.assert_called_once_with('report.txt', 'w', encoding='utf-8')
+        handle = mock_open()
+        handle.write.assert_any_call(
+            "File: 'anilist_only.mkv' | ID: 123 | Reason: File is not linked to any series in Shoko. Skipping.\n"
+        )
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.ShokoBridge._clean_filename', side_effect=lambda x: x)
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_metadata_xref_tmdb_episode_only_via_shoko(self, mock_isdir, mock_get_ip, mock_clean_filename,
+                                                           mock_db_manager, mock_file_manager,
+                                                           mock_shoko_client, mock_tmdb_client):
+        """Test resolving a non-AniDB-only TMDB episode via MetadataCrossReferences using Shoko TMDB episode lookup."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'series/non_anidb_ep.mkv'}],
+            'SeriesIDs': [],
+            'MetadataCrossReferences': [{'IDs': ['tmdb://episode/789']}]
+        }
+        shoko_client.get_tmdb_episode_details.return_value = {
+            'ID': 789,
+            'ShowID': 999,
+            'Title': 'Direct TMDB Episode',
+            'SeasonNumber': 1,
+            'EpisodeNumber': 5
+        }
+        tmdb_client.get_series_details.return_value = {
+            'name': 'Series Title',
+            'first_air_date': '2023-01-01',
+            'seasons': [{'season_number': 1, 'name': 'Season 1'}]
+        }
+        file_manager.process_file_group.return_value = True
+
+        bridge = ShokoBridge(mock_args, mock_config)
+        bridge.run()
+
+        shoko_client.get_episode_details.assert_not_called()
+        shoko_client.get_tmdb_episode_details.assert_called_once_with(789)
+        tmdb_client.get_series_details.assert_called_once_with(999)
+        expected_source_path = os.path.join('/source', 'series', 'non_anidb_ep.mkv')
+        expected_dest_path = os.path.join(
+            '/dest/shows',
+            'Series Title (2023)',
+            'Season 01',
+            'Series Title (2023) - S01E05 - Direct TMDB Episode.mkv'
+        )
+        file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
+        db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.ShokoBridge._clean_filename', side_effect=lambda x: x)
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_metadata_xref_tmdb_series_and_episode(self, mock_isdir, mock_get_ip, mock_clean_filename,
+                                                       mock_db_manager, mock_file_manager,
+                                                       mock_shoko_client, mock_tmdb_client):
+        """Test resolving a TMDB TV episode when MetadataCrossReferences provides both series and episode IDs."""
+        mock_args = MagicMock()
+        mock_args.cleanup = False
+        mock_args.dry_run = False
+        mock_args.debug = False
+
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+
+        db_manager = mock_db_manager.return_value
+        file_manager = mock_file_manager.return_value
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+
+        db_manager.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'series/non_anidb_ep.mkv'}],
+            'MetadataCrossReferences': [{'IDs': ['tmdb://series/999', 'tmdb://episode/789']}]
+        }
+        tmdb_client.get_series_details.return_value = {
+            'name': 'Series Title',
+            'first_air_date': '2023-01-01',
+            'seasons': [{'season_number': 1, 'name': 'Season 1'}]
+        }
+        tmdb_client.get_season_details.return_value = [
+            {'id': 789, 'name': 'Direct TMDB Episode', 'season_number': 1, 'episode_number': 5}
+        ]
+        file_manager.process_file_group.return_value = True
+
+        bridge = ShokoBridge(mock_args, mock_config)
+        bridge.run()
+
+        shoko_client.get_episode_details.assert_not_called()
+        shoko_client.get_tmdb_episode_details.assert_not_called()
+        tmdb_client.get_series_details.assert_called_once_with(999)
+        tmdb_client.get_season_details.assert_called_once_with(999, 1)
+        expected_source_path = os.path.join('/source', 'series', 'non_anidb_ep.mkv')
+        expected_dest_path = os.path.join(
+            '/dest/shows',
+            'Series Title (2023)',
+            'Season 01',
+            'Series Title (2023) - S01E05 - Direct TMDB Episode.mkv'
+        )
+        file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
+        db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
