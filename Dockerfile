@@ -1,5 +1,5 @@
 # Define Python version as an ARG to be used in both stages for easier updates.
-ARG PYTHON_VERSION=3.14.5
+ARG PYTHON_VERSION=3.14.10
 ARG PYTHON_MAJOR_MINOR_VERSION=3.14
 
 # ---- Builder Stage ----

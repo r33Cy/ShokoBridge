@@ -65,7 +65,7 @@ class DatabaseManager:
             return ids
         except sqlite3.Error as e:
             logging.error("Failed to get processed file IDs from database. Error: %s", e)
-            return set()
+            raise
 
     def add_processed_file(self, shoko_file_id, destination_path):
         """Adds a record for a newly processed file."""

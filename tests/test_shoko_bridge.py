@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest.mock import patch, MagicMock, ANY
 
@@ -104,8 +105,8 @@ class TestShokoBridge(unittest.TestCase):
         tmdb_client.get_series_details.assert_called_once_with(999)
 
         # Verify the path construction and file processing calls
-        expected_dest_path = '/dest/shows/Series Title (2023)/Season 01/Series Title (2023) - S01E01 - Episode Title.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/episode.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Season 01', 'Series Title (2023) - S01E01 - Episode Title.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'episode.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -177,8 +178,8 @@ class TestShokoBridge(unittest.TestCase):
         tmdb_client.get_series_details.assert_not_called()
         tmdb_client.get_movie_details.assert_not_called()
 
-        expected_dest_path = '/dest/movies/Movie Title from TMDb (2024)/Movie Title from TMDb (2024).mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/movies/movie.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/movies', 'Movie Title from TMDb (2024)', 'Movie Title from TMDb (2024).mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'movies', 'movie.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -376,8 +377,8 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         # Verify the path construction for an extra placed in the 'Featurettes' folder
-        expected_dest_path = '/dest/shows/Series Title (2023)/Featurettes/My Awesome Special.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/special.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Featurettes', 'My Awesome Special.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'special.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -536,8 +537,8 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         # Verify the path construction for an extra placed in the 'Trailers' folder
-        expected_dest_path = '/dest/shows/Series Title (2023)/Trailers/Awesome Trailer.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/trailer.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Trailers', 'Awesome Trailer.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'trailer.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -786,8 +787,8 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         tmdb_client.get_season_details.assert_called_once_with(999, 1)
-        expected_dest_path = '/dest/shows/Series Title (2023)/Season 01/Series Title (2023) - S01E05 - The Great Fallback Episode.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/fallback_ep.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Season 01', 'Series Title (2023) - S01E05 - The Great Fallback Episode.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'fallback_ep.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
@@ -898,8 +899,8 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         tmdb_client.get_movie_details.assert_called_once_with(98765)
-        expected_dest_path = '/dest/movies/Movie Title from API (2025)/Movie Title from API (2025).mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/movies/movie_fallback.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/movies', 'Movie Title from API (2025)', 'Movie Title from API (2025).mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'movies', 'movie_fallback.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -953,8 +954,8 @@ class TestShokoBridge(unittest.TestCase):
         # --- Assert ---
         tmdb_client.get_series_details.assert_called_once_with(999)
         tmdb_client.get_season_details.assert_called_once_with(999, 1)
-        expected_dest_path = '/dest/shows/Series Title (2023)/Season 01/Series Title (2023) - S01E05 - Episode from API.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/tv_fallback.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Season 01', 'Series Title (2023) - S01E05 - Episode from API.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'tv_fallback.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -1008,8 +1009,8 @@ class TestShokoBridge(unittest.TestCase):
         # --- Assert ---
         # The core of this test is to ensure ShokoBridge passes the correct paths to FileManager.
         # FileManager is then responsible for finding and handling the supplemental files.
-        expected_source_path = '/source/One Piece/One Piece - 1107 [9A4CD29B].mkv'
-        expected_dest_path = '/dest/shows/One Piece (1999)/Season 22/One Piece (1999) - S22E1107 - A Shudder! The Evil Hand Creeping Up on the Laboratory.mkv'
+        expected_source_path = os.path.join('/source', 'One Piece', 'One Piece - 1107 [9A4CD29B].mkv')
+        expected_dest_path = os.path.join('/dest/shows', 'One Piece (1999)', 'Season 22', 'One Piece (1999) - S22E1107 - A Shudder! The Evil Hand Creeping Up on the Laboratory.mkv')
         file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(1499, expected_dest_path)
 
@@ -1064,8 +1065,8 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         # Verify the destination path is based on the main 'destination' directory
-        expected_dest_path = '/dest/media/Movie Title from TMDb (2024)/Movie Title from TMDb (2024).mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/movies/movie.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/media', 'Movie Title from TMDb (2024)', 'Movie Title from TMDb (2024).mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'movies', 'movie.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.TMDbClient')
@@ -1115,8 +1116,8 @@ class TestShokoBridge(unittest.TestCase):
         bridge.run()
 
         # --- Assert ---
-        expected_dest_path = '/dest/shows/Series Title (2023)/Other/My Other Extra.mkv'
-        file_manager.process_file_group.assert_called_once_with('/source/series/other_extra.mkv', expected_dest_path, ANY)
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Other', 'My Other Extra.mkv')
+        file_manager.process_file_group.assert_called_once_with(os.path.join('/source', 'series', 'other_extra.mkv'), expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
 
     @patch('shokobridge.bridge.open', new_callable=unittest.mock.mock_open)
@@ -1170,7 +1171,7 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         file_manager.process_file_group.assert_called_once()
-        expected_dest_path = '/dest/shows/Series Title (2023)/Season 01/Series Title (2023) - S01E01 - Episode Title.mkv'
+        expected_dest_path = os.path.join('/dest/shows', 'Series Title (2023)', 'Season 01', 'Series Title (2023) - S01E01 - Episode Title.mkv')
         db_manager.add_processed_file.assert_called_once_with(102, expected_dest_path)
         handle = mock_open()
         handle.write.assert_any_call("File ID: 101 | Reason: Unexpected script error - Shoko API is down!\n")
@@ -1226,7 +1227,7 @@ class TestShokoBridge(unittest.TestCase):
 
         # --- Assert ---
         file_manager.process_file_group.assert_called_once()
-        expected_dest_path = '/dest/shows/Successful Series (2024)/Season 01/Successful Series (2024) - S01E02 - Successful Episode.mkv'
+        expected_dest_path = os.path.join('/dest/shows', 'Successful Series (2024)', 'Season 01', 'Successful Series (2024) - S01E02 - Successful Episode.mkv')
         db_manager.add_processed_file.assert_called_once_with(202, expected_dest_path)
         handle = mock_open()
         handle.write.assert_any_call("File: 'failed_ep.mkv' | ID: 201 | Reason: Could not determine destination path or filename. Skipping.\n")
@@ -1797,3 +1798,199 @@ class TestShokoBridge(unittest.TestCase):
         )
         file_manager.process_file_group.assert_called_once_with(expected_source_path, expected_dest_path, ANY)
         db_manager.add_processed_file.assert_called_once_with(123, expected_dest_path)
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_cleanup_skips_db_removal_when_file_cleanup_fails(self, mock_isdir, mock_get_ip,
+                                                                  mock_db_manager, mock_file_manager,
+                                                                  mock_shoko_client, mock_tmdb_client):
+        """Cleanup leaves the DB entry intact if cleanup_stale_files returns False."""
+        mock_args = MagicMock(cleanup=True, dry_run=False, debug=False)
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+        shoko_client = mock_shoko_client.return_value
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_all_file_ids.return_value = []
+        mock_db_manager.return_value.get_stale_entries.return_value = [
+            {'shoko_file_id': 999, 'destination_path': '/dest/shows/Show/S01/ep.mkv'}
+        ]
+        mock_file_manager.return_value.cleanup_stale_files.return_value = False
+
+        with self.assertLogs('root', level='ERROR') as cm:
+            result = ShokoBridge(mock_args, mock_config).run()
+
+        self.assertTrue(result)
+        mock_db_manager.return_value.remove_stale_entry.assert_not_called()
+        self.assertTrue(any("Skipped database removal" in line for line in cm.output))
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_run_direct_tmdb_episode_id_finds_season_zero_special(self, mock_isdir, mock_get_ip,
+                                                                   mock_db_manager, mock_file_manager,
+                                                                   mock_shoko_client, mock_tmdb_client):
+        """Direct TMDB Episode ID search includes Season 0 (Specials)."""
+        mock_args = MagicMock(cleanup=False, dry_run=False, debug=False)
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink', 'use_relative_symlinks': False},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+        mock_db_manager.return_value.get_processed_file_ids.return_value = set()
+        shoko_client.check_connection.return_value = True
+        shoko_client.get_all_file_ids.return_value = [123]
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'series/ova.mkv'}],
+            'MetadataCrossReferences': [{'IDs': ['tmdb://series/999', 'tmdb://episode/700']}]
+        }
+        tmdb_client.get_series_details.return_value = {
+            'name': 'Series Title',
+            'first_air_date': '2023-01-01',
+            'seasons': [{'season_number': 0, 'name': 'Specials'}]
+        }
+        tmdb_client.get_season_details.return_value = [
+            {'id': 700, 'name': 'OVA Special', 'season_number': 0, 'episode_number': 1}
+        ]
+        mock_file_manager.return_value.process_file_group.return_value = True
+
+        ShokoBridge(mock_args, mock_config).run()
+
+        tmdb_client.get_season_details.assert_called_once_with(999, 0)
+        expected_dest = os.path.join('/dest/shows', 'Series Title (2023)', 'Season 00', 'Series Title (2023) - S00E01 - OVA Special.mkv')
+        mock_file_manager.return_value.process_file_group.assert_called_once_with(
+            os.path.join('/source', 'series', 'ova.mkv'), expected_dest, ANY
+        )
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    def test_run_returns_false_on_fatal_aborts(self, mock_get_ip, mock_db_manager, mock_file_manager,
+                                               mock_shoko_client, mock_tmdb_client):
+        """Returns False when source_root is missing, connection fails, or file list fetch fails."""
+        mock_config = {
+            'directories': {'source_root': '/missing', 'destination': '/dest/shows'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink'},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+        mock_args = MagicMock(cleanup=False, dry_run=False, debug=False)
+
+        with patch('shokobridge.bridge.os.path.isdir', return_value=False):
+            with self.assertLogs('root', level='CRITICAL'):
+                self.assertFalse(ShokoBridge(mock_args, mock_config).run())
+
+        with patch('shokobridge.bridge.os.path.isdir', return_value=True):
+            mock_shoko_client.return_value.check_connection.return_value = False
+            with self.assertLogs('root', level='CRITICAL'):
+                self.assertFalse(ShokoBridge(mock_args, mock_config).run())
+
+            mock_shoko_client.return_value.check_connection.return_value = True
+            mock_shoko_client.return_value.get_all_file_ids.return_value = None
+            with self.assertLogs('root', level='CRITICAL'):
+                self.assertFalse(ShokoBridge(mock_args, mock_config).run())
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_dry_run_skips_cache_and_report_and_clean_run_removes_stale_report(
+        self, mock_isdir, mock_get_ip, mock_db_manager, mock_file_manager, mock_shoko_client, mock_tmdb_client
+    ):
+        """Dry run writes neither cache nor report; a clean real run removes any stale report."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            report_path = os.path.join(tmp_dir, 'unmatched.txt')
+            with open(report_path, 'w', encoding='utf-8') as f:
+                f.write("old stale report\n")
+
+            mock_config = {
+                'directories': {'source_root': '/source', 'destination': '/dest/shows'},
+                'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+                'tmdb': {'api_key': 'test_key'},
+                'path_mappings': [],
+                'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink'},
+                'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': report_path}
+            }
+            shoko_client = mock_shoko_client.return_value
+            shoko_client.check_connection.return_value = True
+            shoko_client.get_all_file_ids.return_value = [1]
+            shoko_client.get_file_details.return_value = None
+            mock_db_manager.return_value.get_processed_file_ids.return_value = set()
+
+            # Dry run: unmatched file must NOT overwrite report, and cache must NOT save
+            dry_args = MagicMock(cleanup=False, dry_run=True, debug=False)
+            self.assertTrue(ShokoBridge(dry_args, mock_config).run())
+            mock_tmdb_client.return_value.save_cache.assert_not_called()
+            with open(report_path, 'r', encoding='utf-8') as f:
+                self.assertEqual(f.read(), "old stale report\n")
+
+            # Clean real run: stale report should be removed
+            shoko_client.get_all_file_ids.return_value = []
+            real_args = MagicMock(cleanup=False, dry_run=False, debug=False)
+            self.assertTrue(ShokoBridge(real_args, mock_config).run())
+            mock_tmdb_client.return_value.save_cache.assert_called_once()
+            self.assertFalse(os.path.exists(report_path))
+
+    @patch('shokobridge.bridge.TMDbClient')
+    @patch('shokobridge.bridge.ShokoClient')
+    @patch('shokobridge.bridge.FileManager')
+    @patch('shokobridge.bridge.DatabaseManager')
+    @patch('shokobridge.bridge.get_windows_host_ip', return_value='127.0.0.1')
+    @patch('shokobridge.bridge.os.path.isdir', return_value=True)
+    def test_clean_filename_and_undated_media_omit_empty_parens(
+        self, mock_isdir, mock_get_ip, mock_db_manager, mock_file_manager, mock_shoko_client, mock_tmdb_client
+    ):
+        """Trailing dots/spaces are stripped and undated movies/shows omit empty parentheses."""
+        self.assertEqual(ShokoBridge._clean_filename("Show: Subtitle... "), "Show- Subtitle")
+        self.assertEqual(ShokoBridge._clean_filename("..."), "Untitled")
+
+        mock_args = MagicMock(cleanup=False, dry_run=False, debug=False)
+        mock_config = {
+            'directories': {'source_root': '/source', 'destination': '/dest/shows', 'destination_movies': '/dest/movies'},
+            'shoko': {'url': 'http://test.host:8111', 'api_key': 'test_key'},
+            'tmdb': {'api_key': 'test_key'},
+            'path_mappings': [],
+            'options': {'title_similarity_threshold': 0.85, 'link_type': 'symlink'},
+            'paths': {'db': 'test.db', 'cache': 'cache.json', 'unmatched_report': 'report.txt'}
+        }
+        shoko_client = mock_shoko_client.return_value
+        tmdb_client = mock_tmdb_client.return_value
+        shoko_client.check_connection.return_value = True
+        mock_db_manager.return_value.get_processed_file_ids.return_value = set()
+        shoko_client.get_all_file_ids.return_value = [1]
+        shoko_client.get_file_details.return_value = {
+            'Locations': [{'RelativePath': 'movies/undated.mkv'}],
+            'MetadataCrossReferences': [{'IDs': ['tmdb://movie/555']}]
+        }
+        tmdb_client.get_movie_details.return_value = {'title': 'Undated Film...', 'release_date': ''}
+        mock_file_manager.return_value.process_file_group.return_value = True
+
+        ShokoBridge(mock_args, mock_config).run()
+
+        expected_dest = os.path.join('/dest/movies', 'Undated Film', 'Undated Film.mkv')
+        mock_file_manager.return_value.process_file_group.assert_called_once_with(
+            os.path.join('/source', 'movies', 'undated.mkv'), expected_dest, ANY
+        )

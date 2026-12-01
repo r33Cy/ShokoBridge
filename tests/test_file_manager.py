@@ -1,6 +1,7 @@
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
-import os
 from shokobridge.file_manager import FileManager
 
 class TestFileManager(unittest.TestCase):
@@ -24,7 +25,7 @@ class TestFileManager(unittest.TestCase):
     def test_link_single_file_dry_run(self, mock_os, mock_shutil):
         """Test that in dry_run mode, no filesystem operations are performed."""
         # Ensure the file doesn't "exist" so we don't skip the logic
-        mock_os.path.exists.return_value = False
+        mock_os.path.lexists.return_value = False
         
         source = "/source/file.mkv"
         dest = "/dest/file.mkv"
@@ -47,7 +48,7 @@ class TestFileManager(unittest.TestCase):
     def test_link_single_file_symlink(self, mock_os, mock_shutil):
         """Test that the symlink operation calls the correct os functions."""
         # Ensure the file doesn't "exist" to trigger the linking logic
-        mock_os.path.exists.return_value = False
+        mock_os.path.lexists.return_value = False
         # Mock the relpath to return a predictable value for the target calculation
         mock_os.path.relpath.return_value = "../source/file.mkv"
         # Mock dirname to get the parent directory for makedirs
@@ -75,7 +76,7 @@ class TestFileManager(unittest.TestCase):
         file_manager_hardlink = FileManager(mock_config, dry_run=False)
 
         # Ensure the file doesn't "exist" to trigger the linking logic
-        mock_os.path.exists.return_value = False
+        mock_os.path.lexists.return_value = False
         # Mock dirname to get the parent directory for makedirs
         mock_os.path.dirname.return_value = "/dest"
 
@@ -99,7 +100,7 @@ class TestFileManager(unittest.TestCase):
         file_manager_copy = FileManager(mock_config, dry_run=False)
 
         # Ensure the file doesn't "exist" to trigger the linking logic
-        mock_os.path.exists.return_value = False
+        mock_os.path.lexists.return_value = False
         mock_os.path.dirname.return_value = "/dest"
 
         source = "/source/file.mkv"
@@ -121,7 +122,7 @@ class TestFileManager(unittest.TestCase):
         file_manager_move = FileManager(mock_config, dry_run=False)
 
         # Ensure the file doesn't "exist" to trigger the linking logic
-        mock_os.path.exists.return_value = False
+        mock_os.path.lexists.return_value = False
         mock_os.path.dirname.return_value = "/dest"
 
         source = "/source/file.mkv"
@@ -208,6 +209,7 @@ class TestFileManager(unittest.TestCase):
                 return_value=[(supp_source_file, ".eng.srt")]
             )
             self.file_manager._link_single_file = unittest.mock.Mock(return_value=True)
+            mock_os.path.lexists.return_value = False
             mock_os.path.splitext.return_value = ("/dest/dir/episode", ".mkv")
 
             result = self.file_manager.process_file_group(source_file, dest_file, {})
@@ -228,7 +230,8 @@ class TestFileManager(unittest.TestCase):
             self.file_manager._link_single_file = unittest.mock.Mock(side_effect=[True, False])
             mock_os.path.splitext.return_value = ("/dest/dir/episode", ".mkv")
             mock_os.path.basename.return_value = "episode.mkv" # Configure basename for logging
-            mock_os.path.exists.return_value = True # For the rollback check
+            # False before linking main & supp files, then True during rollback check
+            mock_os.path.lexists.side_effect = [False, False, True]
 
             # Use assertLogs to capture and verify the log output, preventing it from going to the console
             with self.assertLogs('root', level='ERROR') as cm:
@@ -252,17 +255,19 @@ class TestFileManager(unittest.TestCase):
 
         with self.subTest("normal cleanup"):
             mock_os.path.exists.return_value = True
+            mock_os.path.lexists.return_value = True
             mock_os.path.dirname.return_value = "/dest/dir"
             mock_os.path.basename.return_value = "stale_episode.mkv"
             mock_os.path.splitext.side_effect = lambda p: os.path.splitext(p)
             mock_os.listdir.return_value = stale_files_in_dir
             mock_os.path.join.side_effect = lambda *args: os.path.join(*args)
 
-            self.file_manager.cleanup_stale_files(dest_path)
+            result = self.file_manager.cleanup_stale_files(dest_path)
 
+            self.assertTrue(result)
             self.assertEqual(mock_os.remove.call_count, 2)
-            mock_os.remove.assert_any_call("/dest/dir/stale_episode.mkv")
-            mock_os.remove.assert_any_call("/dest/dir/stale_episode.eng.srt")
+            mock_os.remove.assert_any_call(os.path.join("/dest/dir", "stale_episode.mkv"))
+            mock_os.remove.assert_any_call(os.path.join("/dest/dir", "stale_episode.eng.srt"))
 
         # Reset mocks for the next subtest
         mock_os.reset_mock()
@@ -273,8 +278,9 @@ class TestFileManager(unittest.TestCase):
             mock_os.path.basename.return_value = "stale_episode.mkv"
             mock_os.listdir.return_value = stale_files_in_dir
 
-            self.file_manager_dry_run.cleanup_stale_files(dest_path)
+            result = self.file_manager_dry_run.cleanup_stale_files(dest_path)
 
+            self.assertTrue(result)
             mock_os.remove.assert_not_called()
 
     @patch('shokobridge.file_manager.os')
@@ -289,9 +295,18 @@ class TestFileManager(unittest.TestCase):
             ('/dest/series', ['season'], []),
             ('/dest', ['series'], ['some_other_file.txt'])
         ]
+        dir_contents = {
+            '/dest/series/season/extra': ['file.txt'],
+            '/dest/series/season/empty': [],
+            '/dest/series/season': ['extra'],
+            '/dest/series': ['season'],
+            '/dest': ['series', 'some_other_file.txt'],
+        }
 
         with self.subTest("normal cleanup"):
+            mock_os.path.abspath.side_effect = lambda p: p
             mock_os.walk.return_value = walk_data
+            mock_os.listdir.side_effect = lambda p: dir_contents[p]
             self.file_manager.cleanup_empty_dirs(root_dir)
             mock_os.walk.assert_called_once_with(root_dir, topdown=False)
             mock_os.rmdir.assert_called_once_with('/dest/series/season/empty')
@@ -302,6 +317,132 @@ class TestFileManager(unittest.TestCase):
             self.file_manager_dry_run.cleanup_empty_dirs(root_dir)
             mock_os.walk.assert_not_called()
             mock_os.rmdir.assert_not_called()
+
+
+class TestFileManagerFilesystem(unittest.TestCase):
+    """Real filesystem tests for FileManager edge cases using TemporaryDirectory."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.source_dir = os.path.join(self.temp_dir.name, "source")
+        self.dest_dir = os.path.join(self.temp_dir.name, "dest")
+        os.makedirs(self.source_dir, exist_ok=True)
+        os.makedirs(self.dest_dir, exist_ok=True)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_move_rollback_restores_video_and_preserves_preexisting_dest(self):
+        """Move rollback moves newly moved files back without deleting pre-existing targets."""
+        src_video = os.path.join(self.source_dir, "ep1.mkv")
+        src_sub = os.path.join(self.source_dir, "ep1.eng.srt")
+        dest_video = os.path.join(self.dest_dir, "Ep 1.mkv")
+        preexisting_sub = os.path.join(self.dest_dir, "Ep 1.eng.srt")
+        with open(src_video, "w", encoding="utf-8") as f:
+            f.write("video-data")
+        with open(src_sub, "w", encoding="utf-8") as f:
+            f.write("sub-data")
+        with open(preexisting_sub, "w", encoding="utf-8") as f:
+            f.write("existing-sub")
+
+        fm = FileManager({'options': {'link_type': 'move'}, 'path_mappings': []}, dry_run=False)
+        original_link = fm._link_single_file
+        calls = {'count': 0}
+
+        def fail_on_second(src, dst):
+            calls['count'] += 1
+            if calls['count'] == 2:
+                return False
+            return original_link(src, dst)
+
+        fm._link_single_file = fail_on_second
+        with self.assertLogs('root', level='ERROR'):
+            result = fm.process_file_group(src_video, dest_video, {})
+
+        self.assertFalse(result)
+        self.assertTrue(os.path.exists(src_video))
+        self.assertFalse(os.path.exists(dest_video))
+        self.assertTrue(os.path.exists(preexisting_sub))
+
+    def test_preexisting_dest_not_deleted_when_later_file_fails(self):
+        """Copy rollback does not remove a pre-existing destination video when subtitle copy fails."""
+        src_video = os.path.join(self.source_dir, "ep1.mkv")
+        src_sub = os.path.join(self.source_dir, "ep1.eng.srt")
+        dest_video = os.path.join(self.dest_dir, "Ep 1.mkv")
+        with open(src_video, "w", encoding="utf-8") as f:
+            f.write("source")
+        with open(src_sub, "w", encoding="utf-8") as f:
+            f.write("sub")
+        with open(dest_video, "w", encoding="utf-8") as f:
+            f.write("keep-me")
+
+        fm = FileManager({'options': {'link_type': 'copy'}, 'path_mappings': []}, dry_run=False)
+        with patch('shokobridge.file_manager.shutil.copy2', side_effect=OSError("disk full")):
+            with self.assertLogs('root', level='ERROR'):
+                result = fm.process_file_group(src_video, dest_video, {})
+
+        self.assertFalse(result)
+        self.assertTrue(os.path.exists(dest_video))
+
+    def test_dot_boundary_prefix_for_supplemental_and_cleanup(self):
+        """Prefix matching requires a dot so ep1 does not touch ep10 or Pilot Part 2."""
+        for name in ("ep1.mkv", "ep1.eng.srt", "ep10.mkv"):
+            with open(os.path.join(self.source_dir, name), "w", encoding="utf-8") as f:
+                f.write(name)
+
+        fm = FileManager({'options': {'link_type': 'copy'}, 'path_mappings': []}, dry_run=False)
+        found = fm.find_supplemental_files(os.path.join(self.source_dir, "ep1.mkv"), {})
+        self.assertEqual(found, [(os.path.join(self.source_dir, "ep1.eng.srt"), ".eng.srt")])
+
+        pilot = os.path.join(self.dest_dir, "Pilot.mkv")
+        pilot_srt = os.path.join(self.dest_dir, "Pilot.eng.srt")
+        pilot_p2 = os.path.join(self.dest_dir, "Pilot Part 2.mkv")
+        for path in (pilot, pilot_srt, pilot_p2):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("x")
+
+        self.assertTrue(fm.cleanup_stale_files(pilot))
+        self.assertFalse(os.path.exists(pilot))
+        self.assertFalse(os.path.exists(pilot_srt))
+        self.assertTrue(os.path.exists(pilot_p2))
+
+    def test_cleanup_stale_files_returns_false_on_oserror(self):
+        """Returns False if any stale file cannot be deleted."""
+        stale = os.path.join(self.dest_dir, "locked.mkv")
+        with open(stale, "w", encoding="utf-8") as f:
+            f.write("locked")
+
+        fm = FileManager({'options': {'link_type': 'symlink'}, 'path_mappings': []}, dry_run=False)
+        with patch('shokobridge.file_manager.os.remove', side_effect=OSError("Permission denied")):
+            with self.assertLogs('root', level='ERROR'):
+                self.assertFalse(fm.cleanup_stale_files(stale))
+
+    def test_cleanup_empty_dirs_removes_nested_empty_dirs_and_keeps_root(self):
+        """Removes Show/Season 01 and Show in one pass while keeping destination root."""
+        season_dir = os.path.join(self.dest_dir, "Show", "Season 01")
+        os.makedirs(season_dir, exist_ok=True)
+
+        fm = FileManager({'options': {'link_type': 'symlink'}, 'path_mappings': []}, dry_run=False)
+        fm.cleanup_empty_dirs(self.dest_dir)
+
+        self.assertFalse(os.path.exists(os.path.join(self.dest_dir, "Show")))
+        self.assertTrue(os.path.isdir(self.dest_dir))
+
+    def test_broken_symlink_handled_by_lexists_in_cleanup_and_linking(self):
+        """Uses os.path.lexists so broken symlinks are cleaned up and block duplicate links."""
+        fm = FileManager({'options': {'link_type': 'symlink'}, 'path_mappings': []}, dry_run=False)
+        broken = os.path.join(self.dest_dir, "broken.mkv")
+        with patch('shokobridge.file_manager.os.path.exists', side_effect=lambda p: p != broken), \
+             patch('shokobridge.file_manager.os.path.lexists', side_effect=lambda p: p == broken), \
+             patch('shokobridge.file_manager.os.listdir', return_value=["broken.mkv"]), \
+             patch('shokobridge.file_manager.os.remove') as mock_remove, \
+             patch('shokobridge.file_manager.os.symlink') as mock_symlink:
+            # 1. _link_single_file skips existing broken symlink instead of crashing with FileExistsError
+            self.assertTrue(fm._link_single_file(os.path.join(self.source_dir, "src.mkv"), broken))
+            mock_symlink.assert_not_called()
+            # 2. cleanup_stale_files removes the broken symlink despite exists() == False
+            self.assertTrue(fm.cleanup_stale_files(broken))
+            mock_remove.assert_called_once_with(broken)
 
 if __name__ == '__main__':
     unittest.main()

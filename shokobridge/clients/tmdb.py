@@ -2,6 +2,7 @@
 import logging
 import json
 import os
+import re
 import time
 import requests
 
@@ -43,65 +44,42 @@ class TMDbClient:
         except IOError as e:
             logging.error("Failed to save TMDb cache: %s", e)
 
-    def get_series_details(self, tmdb_id):
-        """Fetches series details from TMDb, using the cache."""
-        cache_key = f"series_{tmdb_id}"
+    def _get_cached(self, cache_key, endpoint, log_label, extract=None, default=None):
+        """Fetches a TMDb endpoint with JSON caching and redacted error logging."""
         if cache_key in self.cache:
-            logging.debug("    > TMDb Series ID %d found in cache.", tmdb_id)
+            logging.debug("    > TMDb %s found in cache.", log_label)
             return self.cache[cache_key]
 
-        logging.info("    > Querying TMDb API for Series ID: %d", tmdb_id)
+        logging.info("    > Querying TMDb API for %s...", log_label)
         params = {'api_key': self.api_key}
         try:
             time.sleep(0.25)
-            response = self.session.get(f"https://api.themoviedb.org/3/tv/{tmdb_id}", params=params, timeout=10)
+            response = self.session.get(f"https://api.themoviedb.org/3/{endpoint}", params=params, timeout=10)
             response.raise_for_status()
-            data = response.json()
-            logging.debug("    > TMDb Series ID %d fetched and cached.", tmdb_id)
+            payload = response.json()
+            data = extract(payload) if extract else payload
+            logging.debug("    > TMDb %s fetched and cached.", log_label)
             self.cache[cache_key] = data
             return data
         except requests.exceptions.RequestException as e:
-            logging.error("    > FAILED to get TMDb series details for ID %d. Error: %s", tmdb_id, e)
-            return None
+            safe_err = re.sub(r'([?&]api_key=)[^&\s]+', r'\1REDACTED', str(e))
+            logging.error("    > FAILED to get TMDb %s. Error: %s", log_label, safe_err)
+            return default
+
+    def get_series_details(self, tmdb_id):
+        """Fetches series details from TMDb, using the cache."""
+        return self._get_cached(f"series_{tmdb_id}", f"tv/{tmdb_id}", f"Series ID {tmdb_id}")
 
     def get_movie_details(self, tmdb_id):
         """Fetches movie details from TMDb, using the cache."""
-        cache_key = f"movie_{tmdb_id}"
-        if cache_key in self.cache:
-            logging.debug("    > TMDb Movie ID %d found in cache.", tmdb_id)
-            return self.cache[cache_key]
-
-        logging.info("    > Querying TMDb API for Movie ID: %d", tmdb_id)
-        params = {'api_key': self.api_key}
-        try:
-            time.sleep(0.25)
-            response = self.session.get(f"https://api.themoviedb.org/3/movie/{tmdb_id}", params=params, timeout=10)
-            response.raise_for_status()
-            data = response.json()
-            logging.debug("    > TMDb Movie ID %d fetched and cached.", tmdb_id)
-            self.cache[cache_key] = data
-            return data
-        except requests.exceptions.RequestException as e:
-            logging.error("    > FAILED to get TMDb movie details for ID %d. Error: %s", tmdb_id, e)
-            return None
+        return self._get_cached(f"movie_{tmdb_id}", f"movie/{tmdb_id}", f"Movie ID {tmdb_id}")
 
     def get_season_details(self, tmdb_id, season_number):
         """Fetches season details for a series from TMDb, using the cache."""
-        cache_key = f"season_{tmdb_id}_{season_number}"
-        if cache_key in self.cache:
-            logging.debug("    > TMDb Season %d for Series %d found in cache.", season_number, tmdb_id)
-            return self.cache[cache_key]
-
-        logging.info("    > Querying TMDb API for Season %d details...", season_number)
-        params = {'api_key': self.api_key}
-        try:
-            time.sleep(0.25)
-            response = self.session.get(f"https://api.themoviedb.org/3/tv/{tmdb_id}/season/{season_number}", params=params, timeout=10)
-            response.raise_for_status()
-            data = response.json().get('episodes', [])
-            logging.debug("    > TMDb Season %d for Series %d fetched and cached.", season_number, tmdb_id)
-            self.cache[cache_key] = data
-            return data
-        except requests.exceptions.RequestException as e:
-            logging.error("    > FAILED to get TMDb season %d for ID %d. Error: %s", season_number, tmdb_id, e)
-            return []
+        return self._get_cached(
+            f"season_{tmdb_id}_{season_number}",
+            f"tv/{tmdb_id}/season/{season_number}",
+            f"Season {season_number} for Series {tmdb_id}",
+            extract=lambda payload: payload.get('episodes', []),
+            default=[],
+        )

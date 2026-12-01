@@ -1,6 +1,6 @@
 # ShokoBridge
 
-A robust, stateful automation script designed to bridge the gap between Shoko Server's AniDB-centric organization and Plex's media structure for both TV shows and movies. ShokoBridge creates a perfect, Plex-compatible library structure using your choice of file operations (`move`, `copy`, `hardlink`, or `symlink`), ensuring your anime library is beautifully organized and playable in any environment.
+A robust, stateful automation script designed to bridge the gap between Shoko Server's AniDB-centric organisation and Plex's media structure for both TV shows and movies. ShokoBridge creates a perfect, Plex-compatible library structure using your choice of file operations (`move`, `copy`, `hardlink`, or `symlink`), ensuring your anime library is beautifully organised and playable in any environment.
 
 ---
 
@@ -11,14 +11,14 @@ The official **Shoko Metadata** plugin was once the ideal way to integrate an an
 This left the community without a direct integration method, creating a major problem:
 
 *   **Plex's native scanner** requires TMDb-style naming (`Show/Season 01/S01E01.mkv`).
-*   **Shoko's library** is organized by AniDB's absolute numbering.
+*   **Shoko's library** is organised by AniDB's absolute numbering.
 
 This incompatibility means Plex cannot understand a raw Shoko library, leading to failed scans, incorrectly merged shows, and missing seasons—a problem especially felt on locked-down devices like the Nvidia Shield where alternative solutions are limited.
 
 **ShokoBridge** is the definitive, modern solution. It acts as an intelligent integration layer:
 
 1. It uses Shoko to reliably identify every file in your collection.
-2. It leverages Shoko's built-in TMDb integration to get the official movie or season/episode structure for each file, minimizing external API calls.
+2. It leverages Shoko's built-in TMDb integration to get the official movie or season/episode structure for each file, minimising external API calls.
 3. It programmatically builds a perfect, Plex-compatible directory structure that Plex's **native scanner can understand**, using your configured file operation method.
 4. It maintains a stateful database to only process new files and includes robust cleanup and logging features.
 
@@ -27,25 +27,26 @@ The result is a fully automated, "set it and forget it" system for a perfect ani
 ## Features
 
 * **Flexible Deployment:** Supports both Docker for isolated, reproducible builds and traditional manual Python setups.
-* **Centralized Data:** All persistent data—database, logs, cache, and reports—are stored in a single, mountable `data/` directory.
+* **Centralised Data:** All persistent data—database, logs, cache, and reports—are stored in a single, mountable `data/` directory.
 * **External Configuration:** All settings are managed in a simple `config.json` file.
 * **Stateful Database:** Uses an SQLite database to keep track of processed files, ensuring it only works on new items.
 * **Intelligent Matching:**
   * **Handles Movies & Shows:** Correctly identifies and separates anime movies from TV series.
-  * **Optimized API Usage:** Leverages rich TMDb data from the Shoko API to minimize external calls.
-  * **Robust Identification Hierarchy:** Uses TMDb Movie/Episode IDs for perfect accuracy.
-  * **Smart Fallbacks:** If a direct ID match isn't possible, it falls back to title similarity for regular episodes and uses AniDB types to correctly categorize extras (Specials, Trailers, etc.).
+  * **Shoko Server 6.0 Compatible:** Supports both Shoko v5 (`Normal`) and Shoko v6 (`Episode`) regular episode types, as well as non-AniDB-only TMDb `MetadataCrossReferences`.
+  * **Optimised API Usage:** Leverages rich TMDb data from the Shoko API to minimise external calls.
+  * **Robust Identification Hierarchy:** Uses TMDb Movie/Episode IDs for perfect accuracy, including direct Season 0 (Specials) lookup when Shoko provides a TMDb Episode ID.
+  * **Smart Fallbacks:** If a direct ID match isn't possible, it falls back to title similarity for regular episodes and uses AniDB types to correctly categorise extras (Specials, Trailers, etc.).
 * **Comprehensive File Handling:**
-  * **Supplemental File Support:** Automatically finds and processes related files (e.g., `.srt`, `.ass`, `.nfo`) alongside the main video file.
-  * **Transactional File Grouping:** Ensures that a media file and all its supplemental files are processed as a single unit. If any file fails, all changes for that group are rolled back.
+  * **Supplemental File Support:** Automatically discovers and processes related files (e.g., `.srt`, `.ass`, `.nfo`) sharing the exact video basename (dot-bounded) alongside the main media file.
+  * **Transactional File Grouping:** Ensures that a media file and all its supplemental files are processed as a single unit. On failure, newly created links are removed (or moved back in `move` mode) while preserving pre-existing destination files.
   * **Flexible File Operations:** Choose between `move`, `copy`, `hardlink`, or `symlink`.
 * **Advanced Pathing for Complex Setups:** Supports `use_relative_symlinks` and `path_mappings` for Docker, WSL, and NAS environments.
 * **Robust Library Management:**
-  * **Safe Operations:** `--cleanup` and `--dry-run` flags for predictable management.
-  * **Thorough Cleanup:** The cleanup process removes stale links, their associated supplemental files, and any empty directories left behind.
-  * **Detailed Logging:** Creates daily rolling log files with a `--debug` flag for verbose troubleshooting.
-  * **API Caching & Reporting:** Caches TMDb results to minimize API calls and generates reports for any files it cannot map.
- * **Cross-Platform:** Runs on any system that supports Docker or Python 3.14.
+  * **Safe Operations:** `--cleanup` and `--dry-run` flags for predictable management (`--dry-run` writes neither database rows, TMDb cache, nor unmatched reports). Runs abort safely with a non-zero exit code (`1`) on fatal errors or failed Shoko file-list API calls.
+  * **Thorough Cleanup:** Cleanup removes stale links (including broken symlinks) and their associated supplemental files, keeps database records if a file deletion fails, and prunes nested empty subdirectories without removing the library root.
+  * **Detailed Logging:** Creates daily rolling log files with a `--debug` flag for verbose troubleshooting (with TMDb API keys redacted from logged HTTP errors).
+  * **API Caching & Reporting:** Caches TMDb results to minimise API calls, writes reports for unmatched files, and removes obsolete unmatched reports on clean runs.
+* **Cross-Platform:** Runs on any system that supports Docker or Python 3.14 (including Windows local/UNC paths).
 
 
 ## Setup
@@ -65,8 +66,8 @@ cd ShokoBridge
 
 Create a `config.json` file in the project root. Use the template below and fill in your details.
 
-- **IMPORTANT:** The `shoko.url` must be the network-accessible IP address of your Shoko server (e.g., `http://192.168.1.100:8111`). Do not use `localhost`.
-- The `source_root`, `destination`, and `destination_movies` paths should match your environment. For Docker, these are the paths *inside the container*. For manual setup, use the paths as seen by your OS.
+- **IMPORTANT:** In Docker containers, `shoko.url` must be the network-accessible IP address of your Shoko server (e.g., `http://192.168.1.100:8111`) rather than `localhost`. Native single-machine installs can use `http://127.0.0.1:8111`.
+- The `source_root`, `destination`, and `destination_movies` paths should match your environment. For Docker, these are the paths *inside the container*. For manual setup, use the OS paths (on Windows, both drive paths like `D:\Media\Anime` and SMB UNC paths like `\\HOST\Anime` work).
 
 ```json
 {

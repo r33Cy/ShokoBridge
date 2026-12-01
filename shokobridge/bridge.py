@@ -40,7 +40,7 @@ class ShokoBridge:
             source_root = self.config['directories']['source_root']
             if not os.path.isdir(source_root):
                 logging.critical("Configuration Error: The 'source_root' directory does not exist or is not a directory: %s", source_root)
-                return
+                return False
 
             logging.debug("--- Configuration Summary ---")
             logging.debug("Mode: %s", "Cleanup" if self.args.cleanup else "Add/Update")
@@ -63,24 +63,23 @@ class ShokoBridge:
                     self.config['shoko']['url'] = shoko_url.replace('windows.host', host_ip)
                 else:
                     logging.critical("Could not resolve 'windows.host'. Please set the Shoko IP manually in the config. Exiting.")
-                    return
+                    return False
 
             self.shoko_client = ShokoClient(self.config['shoko']['url'], self.config['shoko']['api_key'], self.session)
             self.tmdb_client = TMDbClient(self.config['tmdb']['api_key'], self.config['paths']['cache'], self.session)
 
             if not self.shoko_client.check_connection():
                 logging.critical("Exiting due to failed connection check.")
-                return
+                return False
 
             # --- Mode Execution ---
             if self.args.cleanup:
-                self._run_cleanup()
-            else:
-                self._run_add_new()
+                return self._run_cleanup()
+            return self._run_add_new()
 
         finally:
             # --- Resource Cleanup ---
-            if self.tmdb_client:
+            if self.tmdb_client and not self.args.dry_run:
                 self.tmdb_client.save_cache()
             if self.db_manager:
                 self.db_manager.close_connection()
@@ -94,21 +93,19 @@ class ShokoBridge:
         if self.args.dry_run:
             logging.warning("DRY RUN MODE ENABLED: No changes will be made to the filesystem or database.")
 
-        dest_shows = self.config['directories']['destination']
-        dest_movies = self.config['directories'].get('destination_movies') or dest_shows
-
         processed_file_ids = self.db_manager.get_processed_file_ids()
         all_shoko_file_ids = self.shoko_client.get_all_file_ids()
         if all_shoko_file_ids is None:
             logging.critical("Aborting Add/Update run because file list could not be fetched from Shoko Server.")
-            return
+            return False
 
         files_to_process_ids = [fid for fid in all_shoko_file_ids if fid not in processed_file_ids]
         logging.info("Found %d new files to process.", len(files_to_process_ids))
         
         if not files_to_process_ids:
             logging.info("No new files to process. Library is up to date.")
-            return
+            self._sync_unmatched_report([])
+            return True
 
         unmatched_report = []
         dir_cache = {}
@@ -202,15 +199,24 @@ class ShokoBridge:
                 logging.error("An unexpected error occurred processing file ID %d: %s", shoko_file_id, e, exc_info=self.args.debug)
                 unmatched_report.append(f"File ID: {shoko_file_id} | Reason: Unexpected script error - {e}")
 
+        self._sync_unmatched_report(unmatched_report)
+        logging.info("--- Add/Update Run Finished ---")
+        return True
+
+    def _sync_unmatched_report(self, unmatched_report):
+        """Writes the unmatched report or deletes an obsolete report on clean runs (skipped during dry runs)."""
+        if self.args.dry_run:
+            return
+        report_path = self.config['paths']['unmatched_report']
         if unmatched_report:
-            report_path = self.config['paths']['unmatched_report']
             logging.info("Writing %d unmatched items to report file: %s", len(unmatched_report), report_path)
             with open(report_path, 'w', encoding='utf-8') as f:
                 f.write("--- Unmatched Items Report ---\n")
                 for line in unmatched_report:
                     f.write(f"{line}\n")
-                    
-        logging.info("--- Add/Update Run Finished ---")
+        elif os.path.exists(report_path):
+            os.remove(report_path)
+            logging.info("Removed stale unmatched report file: %s", report_path)
 
     def _determine_path_and_filename(self, full_episode_details, original_filename, series_id_data):
         """
@@ -251,7 +257,7 @@ class ShokoBridge:
         movie_title = movie_details.get('title')
         movie_year = (movie_details.get('release_date') or '').split('-')[0]
         movie_title_cleaned = self._clean_filename(movie_title)
-        movie_folder_name = f"{movie_title_cleaned} ({movie_year})"
+        movie_folder_name = f"{movie_title_cleaned} ({movie_year})" if movie_year else movie_title_cleaned
         
         dest_movies = self.config['directories'].get('destination_movies') or self.config['directories']['destination']
         subfolder_path = os.path.join(dest_movies, movie_folder_name)
@@ -277,7 +283,7 @@ class ShokoBridge:
 
         series_title_cleaned = self._clean_filename(tmdb_series_data.get('name'))
         series_year_cleaned = (tmdb_series_data.get('first_air_date') or '').split('-')[0]
-        show_folder_name = f"{series_title_cleaned} ({series_year_cleaned})"
+        show_folder_name = f"{series_title_cleaned} ({series_year_cleaned})" if series_year_cleaned else series_title_cleaned
         dest_shows = self.config['directories']['destination']
 
         if found_episode: # Matched to a specific TV episode
@@ -331,7 +337,7 @@ class ShokoBridge:
             logging.info("      > Shoko did not provide full data. Searching TMDb seasons as a fallback...")
             for season in tmdb_series_data.get('seasons', []):
                 season_number = season.get('season_number')
-                if season_number == 0: continue
+                if season_number is None: continue
                 
                 season_details = self.tmdb_client.get_season_details(tmdb_show_id, season_number)
                 if not season_details: continue
@@ -380,7 +386,7 @@ class ShokoBridge:
         all_shoko_file_ids = self.shoko_client.get_all_file_ids()
         if all_shoko_file_ids is None:
             logging.critical("Aborting Cleanup run because file list could not be fetched from Shoko Server.")
-            return
+            return False
 
         stale_entries = self.db_manager.get_stale_entries(all_shoko_file_ids)
         
@@ -388,7 +394,7 @@ class ShokoBridge:
         
         if not stale_entries:
             logging.info("No stale entries found.")
-            return
+            return True
 
         for entry in stale_entries:
             shoko_id = entry['shoko_file_id']
@@ -396,9 +402,11 @@ class ShokoBridge:
             logging.info("Stale entry found for Shoko File ID: %d at '%s'", shoko_id, dest_path)
             if not self.args.dry_run:
                 try:
-                    self.file_manager.cleanup_stale_files(dest_path)
-                    self.db_manager.remove_stale_entry(shoko_id)
-                    logging.info("  > Database entry for Shoko File ID %d processed for removal.", shoko_id)
+                    if self.file_manager.cleanup_stale_files(dest_path):
+                        self.db_manager.remove_stale_entry(shoko_id)
+                        logging.info("  > Database entry for Shoko File ID %d processed for removal.", shoko_id)
+                    else:
+                        logging.error("  > Skipped database removal for Shoko File ID %d because file cleanup failed.", shoko_id)
                 except Exception as e:
                     logging.error("  > FAILED to remove link or DB entry. Error: %s", e)
             else:
@@ -410,6 +418,7 @@ class ShokoBridge:
                 self.file_manager.cleanup_empty_dirs(self.config['directories']['destination_movies'])
 
         logging.info("--- Cleanup Run Finished ---")
+        return True
 
     def _resolve_tmdb_metadata_xref(self, tmdb_movie_id, tmdb_episode_id, tmdb_series_id, original_filename):
         """Resolves destination (subfolder_path, final_filename) from parsed TMDB MetadataCrossReferences IDs."""
@@ -462,4 +471,5 @@ class ShokoBridge:
     @staticmethod
     def _clean_filename(name):
         """Removes characters that are invalid in Windows and other filesystems."""
-        return re.sub(r'[<>:"/\\|?*]', '-', name) if name else "Untitled"
+        cleaned = re.sub(r'[<>:"/\\|?*]', '-', name).rstrip(' .') if name else ""
+        return cleaned or "Untitled"

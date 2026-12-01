@@ -66,5 +66,13 @@ class TestDatabaseManager(unittest.TestCase):
         self.assertIn(201, processed_ids)
         self.assertNotIn(202, processed_ids)
 
+    def test_get_processed_file_ids_raises_on_sqlite_error(self):
+        """Test that database query errors propagate instead of returning an empty set."""
+        self.db_manager.close_connection()
+        self.db_manager.db_path = ":memory:"
+        # New in-memory connection has no 'processed_files' table, triggering sqlite3.OperationalError.
+        with self.assertLogs('root', level='ERROR'), self.assertRaises(sqlite3.Error):
+            self.db_manager.get_processed_file_ids()
+
 if __name__ == '__main__':
     unittest.main()

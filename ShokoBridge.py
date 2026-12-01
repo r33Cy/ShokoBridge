@@ -1,5 +1,5 @@
 # ==================================================================================
-# ShokoBridge Automation Script v5.1.2
+# ShokoBridge Automation Script v5.2.0
 #
 # This script uses a stateful database (SQLite) to build and maintain a
 # Plex-compatible library structure from a Shoko Server instance.
@@ -13,13 +13,14 @@ import os
 import json
 import logging
 import argparse
+import sys
 
 from shokobridge.bridge import ShokoBridge
 from shokobridge.utils import setup_logging
 
 # --- Global Setup ---
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SCRIPT_VERSION = "v5.1.2"
+SCRIPT_VERSION = "v5.2.0"
 
 def load_config(config_path):
     """Loads configuration from config.json."""
@@ -61,7 +62,7 @@ def main():
     config_path = os.path.join(SCRIPT_DIR, "config.json")
     config = load_config(config_path)
     if not config:
-        return
+        sys.exit(1)
 
     # Inject dynamic paths into config for the application class to use
     config['paths'] = {
@@ -73,7 +74,8 @@ def main():
     try:
         # Instantiate and run the main application
         app = ShokoBridge(args, config)
-        app.run()
+        if not app.run():
+            sys.exit(1)
     except Exception as e:
         logging.critical("An unhandled exception occurred: %s", e, exc_info=True)
         raise

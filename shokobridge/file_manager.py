@@ -37,8 +37,9 @@ class FileManager:
                 dir_cache[source_dir] = []
 
         file_list = dir_cache.get(source_dir, [])
+        prefix = f"{media_basename}."
         for filename in file_list:
-            if filename.startswith(media_basename) and filename != media_file_name:
+            if filename.startswith(prefix) and filename != media_file_name:
                 supplemental_ext = filename[len(media_basename):]
                 full_path = os.path.join(source_dir, filename)
                 supplemental_files.append((full_path, supplemental_ext))
@@ -61,51 +62,63 @@ class FileManager:
             files_to_process.append((supp_source_path, supp_dest_path))
 
         all_successful = True
-        successfully_linked_paths = []
+        created_files = []
         for src_path, dest_path in files_to_process:
+            already_existed = os.path.lexists(dest_path)
             if self._link_single_file(src_path, dest_path):
-                if not self.dry_run:
-                    successfully_linked_paths.append(dest_path)
+                if not self.dry_run and not already_existed:
+                    created_files.append((src_path, dest_path))
             else:
                 all_successful = False
                 logging.error("  ! FAILED to process a file in the group for '%s'. Rolling back changes for this group.", os.path.basename(source_file_path))
                 if not self.dry_run:
-                    for path_to_remove in successfully_linked_paths:
+                    for orig_src, created_dest in reversed(created_files):
                         try:
-                            if os.path.exists(path_to_remove):
-                                os.remove(path_to_remove)
-                                logging.info("    - ROLLED BACK (deleted): %s", os.path.basename(path_to_remove))
+                            if os.path.lexists(created_dest):
+                                if self.link_type == 'move':
+                                    shutil.move(created_dest, orig_src)
+                                    logging.info("    - ROLLED BACK (moved back): %s", os.path.basename(created_dest))
+                                else:
+                                    os.remove(created_dest)
+                                    logging.info("    - ROLLED BACK (deleted): %s", os.path.basename(created_dest))
                         except Exception as e:
-                            logging.error("    - FAILED to roll back %s. Error: %s", os.path.basename(path_to_remove), e)
+                            logging.error("    - FAILED to roll back %s. Error: %s", os.path.basename(created_dest), e)
                 break
         
         return all_successful
 
     def cleanup_stale_files(self, dest_path):
-        """Removes a stale file and its supplemental files."""
+        """Removes a stale file and its supplemental files. Returns True if all removals succeeded."""
         dest_dir = os.path.dirname(dest_path)
         if not os.path.exists(dest_dir):
             logging.warning("  > Destination directory not found: %s. Nothing to remove.", dest_dir)
-            return
+            return True
 
-        dest_basename, _ = os.path.splitext(os.path.basename(dest_path))
+        dest_filename = os.path.basename(dest_path)
+        dest_basename, _ = os.path.splitext(dest_filename)
         files_in_dir = os.listdir(dest_dir)
-        files_to_remove = [f for f in files_in_dir if f.startswith(dest_basename)]
+        files_to_remove = [
+            f for f in files_in_dir
+            if f == dest_filename or f.startswith(f"{dest_basename}.")
+        ]
         
         if not files_to_remove:
             logging.warning("  > Link path not found for base '%s'.", dest_basename)
-            return
+            return True
         
+        all_removed = True
         for filename in files_to_remove:
             full_path = os.path.join(dest_dir, filename)
             if self.dry_run:
                 logging.info("  [DRY RUN] Would delete stale file: %s", full_path)
-            elif os.path.exists(full_path):
+            elif os.path.lexists(full_path):
                 try:
                     os.remove(full_path)
                     logging.info("  > Link successfully removed: %s", filename)
                 except OSError as e:
+                    all_removed = False
                     logging.error("  > FAILED to remove stale file %s. Error: %s", full_path, e)
+        return all_removed
 
     def cleanup_empty_dirs(self, root_dir):
         """Removes empty directories in the given root directory."""
@@ -114,13 +127,16 @@ class FileManager:
             return
         
         logging.info("Cleaning up empty directories in destination...")
+        root_abs = os.path.abspath(root_dir)
         for dirpath, dirnames, filenames in os.walk(root_dir, topdown=False):
-            if not dirnames and not filenames:
-                try:
+            if os.path.abspath(dirpath) == root_abs:
+                continue
+            try:
+                if not os.listdir(dirpath):
                     os.rmdir(dirpath)
                     logging.debug("  > Removed empty directory: %s", dirpath)
-                except OSError as e:
-                    logging.error("  > FAILED to remove empty directory %s. Error: %s", dirpath, e)
+            except OSError as e:
+                logging.error("  > FAILED to remove empty directory %s. Error: %s", dirpath, e)
 
     def _link_single_file(self, source_path, dest_path):
         """Handles the file operation for a single file."""
@@ -128,7 +144,7 @@ class FileManager:
         logging.debug("      Source: %s", source_path)
         logging.debug("      Destination: %s", dest_path)
 
-        if os.path.exists(dest_path):
+        if os.path.lexists(dest_path):
             logging.debug("    Destination already exists, skipping: %s", os.path.basename(dest_path))
             return True
 
